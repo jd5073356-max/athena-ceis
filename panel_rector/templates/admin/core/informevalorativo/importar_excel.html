@@ -673,6 +673,148 @@
     </form>
   </div>
 
+  <!-- Observaciones del Boletín SERC (Por Estudiante + Plantillas Automáticas) -->
+  <div class="ath-excel-card" id="athObservacionesCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;border-bottom:1px solid var(--border-color, #2a2e36);padding-bottom:14px;">
+      <div>
+        <h2 style="margin:0 0 4px 0;font-size:1.2rem;font-weight:700;color:var(--body-loud-color, #ffffff);display:flex;align-items:center;gap:8px;">
+          <span class="material-symbols-outlined" style="color:#a78bfa;">edit_note</span>
+          Observaciones del Boletín SERC
+        </h2>
+        <p style="margin:0;font-size:0.86rem;color:var(--body-quiet-color, #94a3b8);">
+          Edita directamente las observaciones de un estudiante específico o personaliza las plantillas automáticas que se generan según sus notas.
+        </p>
+      </div>
+    </div>
+
+    <!-- 1. Editor Directo por Estudiante -->
+    <div style="background:var(--darkened-bg,#121519);border:1px solid var(--border-color,#2a2e36);border-radius:10px;padding:18px;margin-bottom:22px;">
+      <div style="font-size:0.82rem;font-weight:700;color:#a78bfa;text-transform:uppercase;margin-bottom:12px;">
+        1. Editar Observación de un Estudiante
+      </div>
+
+      <form method="get" action="#athObservacionesCard" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+        <input type="text" name="obs_doc" value="{{ obs_query }}"
+               placeholder="Buscar por documento o apellido/nombre del estudiante..."
+               style="flex:1;min-width:240px;padding:10px 14px;background:var(--module-bg,#1a1e24);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.9rem;">
+        <button type="submit" class="ath-btn-secondary" style="border-color:#a78bfa;color:#a78bfa;">
+          <span class="material-symbols-outlined">search</span>
+          Buscar Boletín
+        </button>
+      </form>
+
+      {% if obs_informe %}
+      <form method="post" action="#athObservacionesCard">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="guardar_obs_estudiante">
+        <input type="hidden" name="informe_id" value="{{ obs_informe.id }}">
+        <input type="hidden" name="obs_doc" value="{{ obs_informe.estudiante.documento }}">
+
+        <div style="margin-bottom:12px;font-size:0.9rem;color:var(--body-loud-color,#fff);">
+          <strong>Estudiante:</strong> {{ obs_informe.estudiante.nombre_completo }} ·
+          <strong>Curso:</strong> {{ obs_informe.estudiante.curso }} ·
+          <strong>Doc:</strong> <code>{{ obs_informe.estudiante.documento }}</code> ·
+          <a href="{% url 'web_publica:boletin_imprimir' obs_informe.estudiante.documento %}" target="_blank" style="color:#38bdf8;text-decoration:none;font-weight:600;">Ver Boletín ↗</a>
+        </div>
+
+        <div class="ath-excel-grid">
+          <div class="ath-excel-field">
+            <label for="id_obs_acad_est">Observaciones Académicas SERC</label>
+            <textarea name="observaciones_academicas" id="id_obs_acad_est" rows="4"
+                      style="width:100%;padding:10px 12px;background:var(--module-bg,#1a1e24);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.88rem;box-sizing:border-box;">{{ obs_informe.observaciones_academicas }}</textarea>
+          </div>
+          <div class="ath-excel-field">
+            <label for="id_obs_conv_est">Observaciones Convivenciales</label>
+            <textarea name="observaciones_convivenciales" id="id_obs_conv_est" rows="4"
+                      style="width:100%;padding:10px 12px;background:var(--module-bg,#1a1e24);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.88rem;box-sizing:border-box;">{{ obs_informe.observaciones_convivenciales }}</textarea>
+          </div>
+        </div>
+
+        <button type="submit" class="ath-btn-primary" style="background:linear-gradient(135deg,#7c3aed 0%,#5b21b6 100%);box-shadow:0 4px 14px rgba(124,58,237,0.35);">
+          <span class="material-symbols-outlined">save</span>
+          Guardar Observación del Estudiante
+        </button>
+      </form>
+      {% elif obs_query %}
+      <div style="font-size:0.86rem;color:#f87171;">No se encontró ningún boletín para "{{ obs_query }}".</div>
+      {% endif %}
+    </div>
+
+    <!-- 2. Plantillas Automáticas Globales por Desempeño -->
+    <form method="post" action="#athObservacionesCard" onsubmit="if(event.submitter && event.submitter.value==='aplicar_plantillas_todos'){document.getElementById('athLoadingOverlay').classList.add('active');}">
+      {% csrf_token %}
+      <div style="font-size:0.82rem;font-weight:700;color:#38bdf8;text-transform:uppercase;margin-bottom:6px;">
+        2. Plantillas Automáticas por Desempeño del Periodo
+      </div>
+      <p style="margin:0 0 14px 0;font-size:0.82rem;color:var(--body-quiet-color,#94a3b8);">
+        Variables disponibles: <code>{periodo}</code>, <code>{promedio}</code>, <code>{materias}</code>, <code>{cantidad}</code>.
+      </p>
+
+      <div class="ath-excel-grid">
+        <div class="ath-excel-field">
+          <label for="id_tpl_acad_excelente">Desempeño Excelente (0 bajas · Superior)</label>
+          <textarea name="tpl_acad_excelente" id="id_tpl_acad_excelente" rows="3" style="width:100%;padding:9px 12px;background:var(--darkened-bg,#121519);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.85rem;box-sizing:border-box;">{{ plantillas_obs.acad_excelente }}</textarea>
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_acad_alto">Desempeño Alto (0 bajas · Promedio &ge; 82)</label>
+          <textarea name="tpl_acad_alto" id="id_tpl_acad_alto" rows="3" style="width:100%;padding:9px 12px;background:var(--darkened-bg,#121519);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.85rem;box-sizing:border-box;">{{ plantillas_obs.acad_alto }}</textarea>
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_acad_basico">Todas Aprobadas (0 bajas · Básico)</label>
+          <textarea name="tpl_acad_basico" id="id_tpl_acad_basico" rows="3" style="width:100%;padding:9px 12px;background:var(--darkened-bg,#121519);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.85rem;box-sizing:border-box;">{{ plantillas_obs.acad_basico }}</textarea>
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_acad_una_bj">1 Asignatura Pendiente (Bajo)</label>
+          <textarea name="tpl_acad_una_bj" id="id_tpl_acad_una_bj" rows="3" style="width:100%;padding:9px 12px;background:var(--darkened-bg,#121519);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.85rem;box-sizing:border-box;">{{ plantillas_obs.acad_una_bj }}</textarea>
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_acad_dos_bj">2 Asignaturas Pendientes (Bajo)</label>
+          <textarea name="tpl_acad_dos_bj" id="id_tpl_acad_dos_bj" rows="3" style="width:100%;padding:9px 12px;background:var(--darkened-bg,#121519);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.85rem;box-sizing:border-box;">{{ plantillas_obs.acad_dos_bj }}</textarea>
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_acad_varias_bj">3 o más Asignaturas Pendientes (Bajo)</label>
+          <textarea name="tpl_acad_varias_bj" id="id_tpl_acad_varias_bj" rows="3" style="width:100%;padding:9px 12px;background:var(--darkened-bg,#121519);border:1px solid var(--border-color,#2a2e36);border-radius:8px;color:var(--body-fg,#e1e4ea);font-size:0.85rem;box-sizing:border-box;">{{ plantillas_obs.acad_varias_bj }}</textarea>
+        </div>
+      </div>
+
+      <div class="ath-excel-grid">
+        <div class="ath-excel-field">
+          <label for="id_tpl_conv_superior">Convivencia Superior (S)</label>
+          <input type="text" name="tpl_conv_superior" id="id_tpl_conv_superior" value="{{ plantillas_obs.conv_superior }}">
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_conv_alto">Convivencia Alto (A)</label>
+          <input type="text" name="tpl_conv_alto" id="id_tpl_conv_alto" value="{{ plantillas_obs.conv_alto }}">
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_conv_basico">Convivencia Básico (BS)</label>
+          <input type="text" name="tpl_conv_basico" id="id_tpl_conv_basico" value="{{ plantillas_obs.conv_basico }}">
+        </div>
+        <div class="ath-excel-field">
+          <label for="id_tpl_conv_bajo">Convivencia Bajo (BJ)</label>
+          <input type="text" name="tpl_conv_bajo" id="id_tpl_conv_bajo" value="{{ plantillas_obs.conv_bajo }}">
+        </div>
+      </div>
+
+      <div class="ath-excel-actions">
+        <button type="submit" name="accion" value="guardar_plantillas_obs" class="ath-btn-secondary" style="border-color:#a78bfa;color:#a78bfa;">
+          <span class="material-symbols-outlined">save</span>
+          Guardar Plantillas
+        </button>
+
+        <button type="submit" name="accion" value="aplicar_plantillas_todos" class="ath-btn-primary" style="background:linear-gradient(135deg,#7c3aed 0%,#5b21b6 100%);box-shadow:0 4px 14px rgba(124,58,237,0.35);">
+          <span class="material-symbols-outlined">auto_fix_high</span>
+          Guardar y Aplicar a Todos los Boletines
+        </button>
+
+        <button type="submit" name="accion" value="restaurar_plantillas_obs" class="ath-btn-secondary">
+          <span class="material-symbols-outlined">restart_alt</span>
+          Restaurar Textos Originales
+        </button>
+      </div>
+    </form>
+  </div>
+
   <div class="ath-guide-card">
     <h4>
       <span class="material-symbols-outlined" style="color:#38bdf8;font-size:20px;">info</span>

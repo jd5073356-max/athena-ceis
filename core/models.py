@@ -719,6 +719,7 @@ class ConfiguracionSincronizacion(models.Model):
     secretario_nombre = models.CharField("Nombre del Secretario(a) Académico", max_length=150, default="Elder Uriel Páez Córdoba")
     secretario_cargo = models.CharField("Cargo Secretario(a)", max_length=100, default="Secretario Académico")
     firma_secretario = models.ImageField("Imagen Firma Secretario(a)", upload_to="boletin/firmas/", blank=True, null=True)
+    plantillas_observaciones = models.JSONField("Plantillas de Observaciones SERC", default=dict, blank=True)
 
     class Meta:
         db_table = "CONFIG_SINCRONIZACION"

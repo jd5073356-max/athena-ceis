@@ -484,10 +484,20 @@ class InformeValorativoAdmin(admin.ModelAdmin):
         from django.http import JsonResponse
         from django.utils import timezone
         from core.models import ConfiguracionSincronizacion
-        from core.sync_service import ejecutar_sincronizacion_excel, leer_estado_sync, sincronizar_desde_nube
+        from core.sync_service import (
+            DEFAULT_PLANTILLAS_OBSERVACIONES,
+            _obtener_plantillas_activas,
+            aplicar_plantillas_observaciones_todos,
+            ejecutar_sincronizacion_excel,
+            leer_estado_sync,
+            sincronizar_desde_nube,
+        )
+        from django.db.models import Q
 
         resultado = None
         error_msg = None
+        obs_query = request.GET.get("obs_doc", "").strip() or request.POST.get("obs_doc", "").strip()
+        obs_informe = None
 
         sync_config, _ = ConfiguracionSincronizacion.objects.get_or_create(id=1)
 
@@ -509,6 +519,39 @@ class InformeValorativoAdmin(admin.ModelAdmin):
                     sync_config.firma_secretario = request.FILES["firma_secretario"]
                 sync_config.save()
                 messages.success(request, "Firmas y cargos oficiales del Boletín SERC actualizados correctamente.")
+            elif accion in ("guardar_plantillas_obs", "aplicar_plantillas_todos", "restaurar_plantillas_obs"):
+                if accion == "restaurar_plantillas_obs":
+                    sync_config.plantillas_observaciones = {}
+                    sync_config.save(update_fields=["plantillas_observaciones", "actualizado_en"])
+                    messages.success(request, "Plantillas de observaciones restauradas a los textos por defecto.")
+                else:
+                    nuevas_tpls = {}
+                    for k in DEFAULT_PLANTILLAS_OBSERVACIONES:
+                        val = request.POST.get(f"tpl_{k}", "").strip()
+                        if val:
+                            nuevas_tpls[k] = val
+                    sync_config.plantillas_observaciones = nuevas_tpls
+                    sync_config.save(update_fields=["plantillas_observaciones", "actualizado_en"])
+                    if accion == "aplicar_plantillas_todos":
+                        n_upd = aplicar_plantillas_observaciones_todos(nuevas_tpls)
+                        messages.success(request, f"Plantillas guardadas y aplicadas a {n_upd} boletines en PostgreSQL.")
+                    else:
+                        messages.success(request, "Plantillas de observaciones automáticas guardadas correctamente.")
+            elif accion == "guardar_obs_estudiante":
+                inf_id = request.POST.get("informe_id")
+                inf_obj = InformeValorativo.objects.select_related("estudiante").filter(id=inf_id).first() if inf_id else None
+                if inf_obj:
+                    inf_obj.observaciones_academicas = request.POST.get("observaciones_academicas", "").strip()
+                    inf_obj.observaciones_convivenciales = request.POST.get("observaciones_convivenciales", "").strip()
+                    inf_obj.save(update_fields=["observaciones_academicas", "observaciones_convivenciales"])
+                    obs_informe = inf_obj
+                    obs_query = inf_obj.estudiante.documento
+                    messages.success(
+                        request,
+                        f"Observaciones del boletín actualizadas para {inf_obj.estudiante.nombre_completo} ({inf_obj.estudiante.curso})."
+                    )
+                else:
+                    messages.error(request, "No se encontró el boletín seleccionado para guardar observaciones.")
             elif accion in ("guardar_api", "sincronizar_nube"):
                 sync_config.proveedor = request.POST.get("proveedor", sync_config.proveedor).strip()
                 sync_config.url_hoja = request.POST.get("url_hoja", "").strip()
@@ -590,9 +633,23 @@ class InformeValorativoAdmin(admin.ModelAdmin):
                     return JsonResponse({"status": "error", "message": error_msg}, status=400)
                 return JsonResponse({"status": "ok", "resultado": resultado})
 
+        if obs_informe is None and obs_query:
+            obs_informe = (
+                InformeValorativo.objects.select_related("estudiante")
+                .filter(
+                    Q(estudiante__documento=obs_query)
+                    | Q(estudiante__documento__icontains=obs_query)
+                    | Q(estudiante__apellidos__icontains=obs_query)
+                    | Q(estudiante__nombres__icontains=obs_query)
+                )
+                .order_by("-anio_lectivo")
+                .first()
+            )
+
         raw_key = (sync_config.api_key or "").strip()
         api_key_masked = f"••••••••••••{raw_key[-4:]}" if len(raw_key) > 4 else ("••••••" if raw_key else "")
         webhook_url = request.build_absolute_uri("/api/sincronizar-sabana/")
+        plantillas_obs = _obtener_plantillas_activas(sync_config.plantillas_observaciones)
 
         sync_info = leer_estado_sync()
         context = {
@@ -603,6 +660,9 @@ class InformeValorativoAdmin(admin.ModelAdmin):
             "total_informes": InformeValorativo.objects.count(),
             "sync_info": sync_info,
             "sync_config": sync_config,
+            "plantillas_obs": plantillas_obs,
+            "obs_query": obs_query,
+            "obs_informe": obs_informe,
             "api_key_masked": api_key_masked,
             "has_api_key": bool(raw_key),
             "webhook_url": webhook_url,

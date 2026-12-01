@@ -278,12 +278,69 @@ def _fmt_int_cero(val):
         return 0
 
 
-def generar_observaciones_serc(d_acad, d_conv, per_fila, curso=""):
-    """Genera observaciones académicas y convivenciales dinámicas según el desarrollo real del periodo."""
+DEFAULT_PLANTILLAS_OBSERVACIONES = {
+    "acad_excelente": (
+        "¡FELICITACIONES! Hizo un desempeño excelente en el Periodo {periodo} (promedio {promedio}), "
+        "alcanzando el 100% de las guías SERC.\n"
+        "Se destaca por su autonomía, responsabilidad y compromiso académico."
+    ),
+    "acad_alto": (
+        "¡Excelente trabajo! Cumplió satisfactoriamente con todas las asignaturas en el Periodo {periodo} (promedio {promedio}).\n"
+        "Se anima a mantener este ritmo y seguir fortaleciendo sus competencias hacia el nivel Superior."
+    ),
+    "acad_basico": (
+        "Alcanzó todas las asignaturas del Periodo {periodo} (promedio {promedio}).\n"
+        "Se recomienda continuar fortaleciendo la fase de Relación y profundización para elevar su desempeño."
+    ),
+    "acad_una_bj": (
+        "Debe adelantarse y presentar las guías pendientes en: {materias} (promedio del periodo: {promedio}).\n"
+        "Es necesario comunicarse con el docente correspondiente para ser orientado en el proceso de superación."
+    ),
+    "acad_dos_bj": (
+        "Debe adelantarse y ponerse al día en {cantidad} asignaturas: {materias} (promedio: {promedio}).\n"
+        "Debe presentar el desarrollo completo de las guías no alcanzadas en el menor tiempo posible."
+    ),
+    "acad_varias_bj": (
+        "ATENCIÓN PRIORITARIA: Registra {cantidad} asignaturas pendientes en desempeño Bajo ({materias}; promedio: {promedio}).\n"
+        "Requiere acompañamiento inmediato del acudiente, compromiso académico y entrega de guías para nivelación."
+    ),
+    "conv_superior": "Excelente comportamiento, respeto y liderazgo positivo en la convivencia escolar.",
+    "conv_alto": "Buen comportamiento y disposición en el aula. La institución agradece su aporte a la convivencia.",
+    "conv_basico": "Debe fortalecer el cumplimiento del manual de convivencia y los acuerdos de aula.",
+    "conv_bajo": "Requiere seguimiento convivencial urgente y compromiso formal junto con su acudiente.",
+}
+
+
+def _obtener_plantillas_activas(plantillas=None):
+    merged = dict(DEFAULT_PLANTILLAS_OBSERVACIONES)
+    if plantillas is None:
+        try:
+            from core.models import ConfiguracionSincronizacion
+            cfg = ConfiguracionSincronizacion.objects.first()
+            if cfg and isinstance(cfg.plantillas_observaciones, dict):
+                plantillas = cfg.plantillas_observaciones
+        except Exception:
+            plantillas = {}
+    if isinstance(plantillas, dict):
+        for k, v in plantillas.items():
+            if k in merged and isinstance(v, str) and v.strip():
+                merged[k] = v.strip()
+    return merged
+
+
+def _formatear_plantilla_segura(tpl, **kwargs):
+    res = str(tpl)
+    for k, v in kwargs.items():
+        res = res.replace("{" + k + "}", str(v))
+    return res
+
+
+def generar_observaciones_serc(d_acad, d_conv, per_fila, curso="", plantillas=None):
+    """Genera observaciones académicas y convivenciales dinámicas según el desarrollo real del periodo y las plantillas."""
+    tpls = _obtener_plantillas_activas(plantillas)
     pk = f"p{per_fila}"
     totales = []
     materias_bj = []
-    materias_bs = []
     count_s = 0
     total_asig = 0
 
@@ -298,50 +355,35 @@ def generar_observaciones_serc(d_acad, d_conv, per_fila, curso=""):
                     totales.append(float(tot))
                 if des == "S":
                     count_s += 1
-                elif des == "BS":
-                    materias_bs.append(asig.get("nombre", "").title())
                 elif des == "BJ":
                     materias_bj.append(asig.get("nombre", "").title())
 
     prom = round(sum(totales) / len(totales), 1) if totales else 0.0
     n_bj = len(materias_bj)
+    lista_m = ", ".join(materias_bj[:5]) + ("..." if n_bj > 5 else "")
 
-    # Observación académica según rendimiento
     if n_bj == 0:
         if total_asig > 0 and (count_s >= max(1, total_asig // 2) or prom >= 90.0):
-            obs_acad = (
-                f"¡FELICITACIONES! Hizo un desempeño excelente en el Periodo {per_fila} (promedio {prom}), "
-                "alcanzando el 100% de las guías SERC.\n"
-                "Se destaca por su autonomía, responsabilidad y compromiso académico."
-            )
+            key_acad = "acad_excelente"
         elif prom >= 82.0:
-            obs_acad = (
-                f"¡Excelente trabajo! Cumplió satisfactoriamente con todas las asignaturas en el Periodo {per_fila} (promedio {prom}).\n"
-                "Se anima a mantener este ritmo y seguir fortaleciendo sus competencias hacia el nivel Superior."
-            )
+            key_acad = "acad_alto"
         else:
-            obs_acad = (
-                f"Alcanzó todas las asignaturas del Periodo {per_fila} (promedio {prom}).\n"
-                "Se recomienda continuar fortaleciendo la fase de Relación y profundización para elevar su desempeño."
-            )
+            key_acad = "acad_basico"
     elif n_bj == 1:
-        obs_acad = (
-            f"Debe adelantarse y presentar las guías pendientes en: {materias_bj[0]} (promedio del periodo: {prom}).\n"
-            "Es necesario comunicarse con el docente correspondiente para ser orientado en el proceso de superación."
-        )
+        key_acad = "acad_una_bj"
     elif n_bj == 2:
-        obs_acad = (
-            f"Debe adelantarse y ponerse al día en {n_bj} asignaturas: {', '.join(materias_bj)} (promedio: {prom}).\n"
-            "Debe presentar el desarrollo completo de las guías no alcanzadas en el menor tiempo posible."
-        )
+        key_acad = "acad_dos_bj"
     else:
-        lista_m = ", ".join(materias_bj[:5]) + ("..." if n_bj > 5 else "")
-        obs_acad = (
-            f"ATENCIÓN PRIORITARIA: Registra {n_bj} asignaturas pendientes en desempeño Bajo ({lista_m}; promedio: {prom}).\n"
-            "Requiere acompañamiento inmediato del acudiente, compromiso académico y entrega de guías para nivelación."
-        )
+        key_acad = "acad_varias_bj"
 
-    # Nota SENA si es Media Técnica (1001..1102)
+    obs_acad = _formatear_plantilla_segura(
+        tpls[key_acad],
+        periodo=per_fila,
+        promedio=prom,
+        materias=lista_m or (materias_bj[0] if materias_bj else ""),
+        cantidad=n_bj,
+    )
+
     if str(curso) in ("1001", "1002", "1101", "1102"):
         sena_des = (d_acad or {}).get("tecnico_sena", {}).get(pk, "-")
         if sena_des in ("S", "A"):
@@ -349,7 +391,6 @@ def generar_observaciones_serc(d_acad, d_conv, per_fila, curso=""):
         elif sena_des in ("BS", "BJ"):
             obs_acad += "\nEl aprendiz SENA debe adelantarse con la entrega de evidencias pendientes de su formación técnica."
 
-    # Observación convivencial según convivencia y fallas/retardos del periodo
     conv_p = ((d_conv or {}).get("convivencia") or {}).get(pk, {})
     des_conv = str(conv_p.get("des") or "").strip().upper()
     fallas_p = ((d_conv or {}).get("fallas_retardos") or {}).get(pk, {})
@@ -358,13 +399,13 @@ def generar_observaciones_serc(d_acad, d_conv, per_fila, curso=""):
 
     partes_conv = []
     if des_conv == "S":
-        partes_conv.append("Excelente comportamiento, respeto y liderazgo positivo en la convivencia escolar.")
+        partes_conv.append(tpls["conv_superior"])
     elif des_conv == "A":
-        partes_conv.append("Buen comportamiento y disposición en el aula. La institución agradece su aporte a la convivencia.")
+        partes_conv.append(tpls["conv_alto"])
     elif des_conv == "BS":
-        partes_conv.append("Debe fortalecer el cumplimiento del manual de convivencia y los acuerdos de aula.")
+        partes_conv.append(tpls["conv_basico"])
     elif des_conv == "BJ":
-        partes_conv.append("Requiere seguimiento convivencial urgente y compromiso formal junto con su acudiente.")
+        partes_conv.append(tpls["conv_bajo"])
     else:
         partes_conv.append("La institución agradece su colaboración en las campañas de mejora institucional.")
 
@@ -374,6 +415,30 @@ def generar_observaciones_serc(d_acad, d_conv, per_fila, curso=""):
         partes_conv.append("Felicitaciones por su excelente puntualidad y asistencia durante el periodo.")
 
     return obs_acad, "\n".join(partes_conv)
+
+
+def aplicar_plantillas_observaciones_todos(plantillas=None):
+    """Recalcula y guarda las observaciones de todos los boletines existentes según las plantillas vigentes."""
+    from core.models import InformeValorativo
+    tpls = _obtener_plantillas_activas(plantillas)
+    informes = list(InformeValorativo.objects.select_related("estudiante").all())
+    for inf in informes:
+        obs_a, obs_c = generar_observaciones_serc(
+            inf.datos_academicos,
+            inf.datos_convivencia,
+            inf.periodo_actual,
+            curso=inf.estudiante.curso,
+            plantillas=tpls,
+        )
+        inf.observaciones_academicas = obs_a
+        inf.observaciones_convivenciales = obs_c
+    if informes:
+        InformeValorativo.objects.bulk_update(
+            informes,
+            ["observaciones_academicas", "observaciones_convivenciales"],
+            batch_size=250,
+        )
+    return len(informes)
 
 
 def _es_formato_boletines_ceis(wb):
